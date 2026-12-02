@@ -32,7 +32,16 @@ export function attachInput(canvas, state, audio) {
       if (state.canPours <= 0) { water(state, plotId); return; }
       // Face the plot being watered so the can + arc read on the plot side.
       state.gardener.facing = PLOTS[plotId].cx >= state.gardener.x ? 1 : -1;
-      state.gardener.pouring = 0.6;
+      // Rev 20: pour lasts 1.5 s (was 0.6 s). The watering arc is the cover
+      // shot's hero focal, and a Playwright screenshot of this page takes
+      // 0.67-0.93 s — longer than the old pour — so the capture's frame
+      // landed after the pour ended and the arc was missing from shot 01
+      // (verified twice). 1.5 s keeps the arc on screen through the whole
+      // detection + screenshot chain, and reads better in real play too:
+      // the player actually sees the water fan. No ledger impact — the
+      // pour still waters the same plot, same amounts; only the animation
+      // beat is longer. The day does not advance on a timer.
+      state.gardener.pouring = 1.5;
       // Geometry plot (has cx/cy) — the state plot has none, and the arc
       // needs real coordinates. (Rev 1/2 bug: pourTarget was the state plot,
       // so cx/cy were undefined and the whole water arc rendered as NaN.)

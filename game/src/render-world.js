@@ -14,8 +14,6 @@ for (let i = 0; i < 200; i++) {
   SPECKLES.push({ x: speckleRng() * VIEW_W, y: GARDEN_TOP + speckleRng() * (GARDEN_BOTTOM - GARDEN_TOP), r: 0.8 + speckleRng() * 1.2, a: 0.06 + speckleRng() * 0.10 });
 }
 // Cached offscreen procedural textures (built once, reused every frame).
-// The gravel pebble tile and the mortared wall course add the layered
-// surface detail that makes the cover shot read as a real garden.
 let TEXTURES = null;
 function getTextures() {
   if (TEXTURES) return TEXTURES;
@@ -23,12 +21,6 @@ function getTextures() {
   gravel.width = 256; gravel.height = 256;
   const g = gravel.getContext('2d');
   // Warm limestone flagstones (Rev 11): Rev 10's 124 px uniform slabs
-  // read as gridded bathroom tile. Smaller staggered rectangles with
-  // rounded corners, sand/ochre hue variation, and a few moss flecks in
-  // the joints. Each row's widths sum to exactly 256 so the 256 px tile
-  // repeats without a seam; odd rows are staggered by half a slab, and
-  // every slab's tone is precomputed per slab so the wrapped copies at
-  // the tile edges match exactly.
   g.fillStyle = '#b39b72'; // mortar
   g.fillRect(0, 0, 256, 256);
   const rng = mulberry32(4242);
@@ -77,6 +69,35 @@ function getTextures() {
       g.beginPath(); g.ellipse(rng() * 256, y0 + ROW_H - 2, 4 + rng() * 3, 2, 0, 0, Math.PI * 2); g.fill();
     }
   }
+  // Rev 20: emerald garden lawn (replaces the full-bleed beige flagstones
+  // as the yard floor) — rich green base with tonal patches, grass-blade
+  // strokes, and tiny white/yellow clover blossoms. Flagstones survive
+  // only as stepping paths between the beds and along the bottom strip.
+  const lawn = document.createElement('canvas');
+  lawn.width = 256; lawn.height = 256;
+  const l = lawn.getContext('2d');
+  l.fillStyle = '#4E7D3A';
+  l.fillRect(0, 0, 256, 256);
+  const lrng = mulberry32(5150);
+  const lawnTones = ['#5E8F44', '#43702F', '#55853F', '#4A7836'];
+  for (let p = 0; p < 26; p++) {
+    l.fillStyle = lawnTones[Math.floor(lrng() * lawnTones.length)];
+    l.globalAlpha = 0.35;
+    l.beginPath();
+    l.ellipse(lrng() * 256, lrng() * 256, 14 + lrng() * 26, 10 + lrng() * 16, lrng() * Math.PI, 0, Math.PI * 2);
+    l.fill();
+  }
+  l.globalAlpha = 1;
+  for (let b = 0; b < 220; b++) {
+    const bx = lrng() * 256, by = lrng() * 256;
+    l.strokeStyle = lrng() < 0.5 ? 'rgba(94,143,68,0.8)' : 'rgba(63,107,46,0.8)';
+    l.lineWidth = 1;
+    l.beginPath(); l.moveTo(bx, by); l.lineTo(bx + (lrng() - 0.5) * 4, by - 3 - lrng() * 4); l.stroke();
+  }
+  for (let c = 0; c < 12; c++) {
+    l.fillStyle = lrng() < 0.6 ? 'rgba(246,246,238,0.9)' : 'rgba(242,213,75,0.9)';
+    l.beginPath(); l.arc(lrng() * 256, lrng() * 256, 1.4 + lrng() * 0.8, 0, Math.PI * 2); l.fill();
+  }
   const wall = document.createElement('canvas');
   wall.width = 256; wall.height = 16;
   const w = wall.getContext('2d');
@@ -96,7 +117,7 @@ function getTextures() {
     }
     x += sw;
   }
-  TEXTURES = { gravel, wall };
+  TEXTURES = { gravel, wall, lawn };
   return TEXTURES;
 }
 
@@ -139,12 +160,19 @@ export function drawWorld(ctx, state, t) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  // Gravel yard: cached procedural pebble texture + a second speckle layer.
+  // Rev 20: emerald lawn yard (was full-bleed beige flagstones) with warm
+  // limestone stepping-flagstone paths: the centre path between the beds,
+  // the cross path between north and south beds, and the bottom strip
+  // where the barrel, sundial and gardener stand.
   const tex = getTextures();
-  ctx.fillStyle = ctx.createPattern(tex.gravel, 'repeat');
+  ctx.fillStyle = ctx.createPattern(tex.lawn, 'repeat');
   ctx.fillRect(0, GARDEN_TOP, VIEW_W, GARDEN_BOTTOM - GARDEN_TOP);
+  ctx.fillStyle = ctx.createPattern(tex.gravel, 'repeat');
+  ctx.fillRect(604, GARDEN_TOP, 72, GARDEN_BOTTOM - GARDEN_TOP);
+  ctx.fillRect(44, 300, 1192, 24);
+  ctx.fillRect(0, 560, VIEW_W, 96);
   for (const s of SPECKLES) {
-    ctx.fillStyle = `rgba(120,100,70,${s.a})`;
+    ctx.fillStyle = `rgba(25,60,20,${s.a})`;
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
   }
 
@@ -154,8 +182,6 @@ export function drawWorld(ctx, state, t) {
   ctx.fillStyle = 'rgba(60,45,25,0.35)';
   ctx.fillRect(0, GARDEN_TOP + 14, VIEW_W, 2);
   // Rev 7 ambient-occlusion band: the wall's base throws a soft shadow
-  // onto the gravel below it (drawn before the beds, so it shows only in
-  // the gravel gaps — the north beds sit hard against the wall).
   const ao = ctx.createLinearGradient(0, GARDEN_TOP + 16, 0, GARDEN_TOP + 34);
   ao.addColorStop(0, 'rgba(50,35,15,0.20)');
   ao.addColorStop(1, 'rgba(50,35,15,0)');
@@ -166,6 +192,12 @@ export function drawWorld(ctx, state, t) {
     const x = (i * 53 + 11) % VIEW_W;
     ctx.beginPath(); ctx.ellipse(x, GARDEN_TOP + 3, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
   }
+
+  // Lush hedge row along the upper stone wall (Rev 20): overlapping leafy
+  // shrub blobs with tiny blooms, so the upper third reads green, not tan
+  // stone. Drawn after the wall, before the beds — the north beds cover
+  // the shrubs' lower halves and the tops peek above them.
+  drawHedges(ctx);
 
   // Cedar beds + soil plots.
   for (const bed of BED_POSITIONS) {
@@ -195,14 +227,6 @@ export function drawWorld(ctx, state, t) {
     ctx.fillStyle = 'rgba(26,32,74,0.28)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     // Lit wrought-iron lantern on a dark-timber post in the gravel path
-    // between the north and south beds (Rev 10: Rev 9's wall bracket at
-    // (200,95) hung the cage over Bed 1's radish leaves, reading as
-    // pasted-on. The post stands at (250,320) on the path; the cage sits
-    // at the bed's bottom edge, below the plants, its glow falling on
-    // both left-side beds — and 300+ px clear of the Almanac modal).
-    // Rev 11: deeper indigo-violet wash + a bigger golden pool, so the
-    // lantern stays the warm hero accent and nearby cedar rails catch
-    // warm amber rim light.
     const LX = 250, LY = 288;
     const glow = ctx.createRadialGradient(LX, LY, 6, LX, LY, 200);
     glow.addColorStop(0, 'rgba(255,205,120,0.9)');
@@ -221,11 +245,6 @@ export function drawWorld(ctx, state, t) {
     ctx.beginPath(); ctx.moveTo(150, 299); ctx.lineTo(350, 299); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(150, 327); ctx.lineTo(350, 327); ctx.stroke();
     // Rev 16: cool-moonlight specular glints on the lower-yard props, so
-    // the Sundial and Rain Barrel don't read flat and matte against the
-    // warm lantern glow. Drawn after the dusk wash, so the cool light
-    // sits on top of the props their own highlights lost to the indigo
-    // overlay: an arc on the sundial's brass rim (upper-left) and one
-    // across the top of the barrel's water, with a bright core dot.
     ctx.strokeStyle = 'rgba(205,228,255,0.85)';
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(SUNDIAL.cx, SUNDIAL.cy, SUNDIAL.r - 1.5, Math.PI * 0.95, Math.PI * 1.45); ctx.stroke();
@@ -257,10 +276,31 @@ export function drawWorld(ctx, state, t) {
   }
 }
 
+// Lush hedge row along the upper stone wall (Rev 20): overlapping leafy
+// shrub blobs with tiny blooms, so the upper third reads green, not tan
+// stone. Drawn after the wall, before the beds — the north beds cover
+// the shrubs' lower halves and the tops peek above them.
+function drawHedges(ctx) {
+  const hrng = mulberry32(2020);
+  const bloomTones = ['#f6f6ee', '#f2d54b', '#e8a0c0', '#f2a541'];
+  for (let x = -10; x < VIEW_W + 10; x += 42) {
+    const cx = x + (hrng() - 0.5) * 12;
+    const cy = 58 + (hrng() - 0.5) * 4;
+    const r = 12 + hrng() * 5;
+    ctx.fillStyle = '#3a5c2b';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 2, r, r * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4e7a3a';
+    ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.85, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5a8a42';
+    ctx.beginPath(); ctx.ellipse(cx - r * 0.2, cy - r * 0.25, r * 0.5, r * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    for (let b = 0; b < 3; b++) {
+      ctx.fillStyle = bloomTones[Math.floor(hrng() * bloomTones.length)];
+      ctx.beginPath(); ctx.arc(cx + (hrng() - 0.5) * r * 1.4, cy + (hrng() - 0.5) * r, 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
 // Delicate grass tufts in the clear gravel margins (Rev 11): a few
-// blades beside bed corners and the stone wall break the flagstone grid
-// into a handcrafted path. Fixed positions, clear of every bed, drawer,
-// lantern, and gardener parking spot in the capture.
 function drawGrassTufts(ctx) {
   ctx.strokeStyle = '#5a8a42';
   ctx.lineWidth = 1.5;
@@ -268,8 +308,6 @@ function drawGrassTufts(ctx) {
   for (let k = 0; k < spots.length; k++) {
     const [tx, ty] = spots[k];
     // Varied tufts (Rev 12): 2–4 asymmetrical curved blades of varying
-    // height per tuft — the old identical three-blade geometry read as
-    // stamped. Seeded per tuft so the yard stays deterministic.
     const trng = mulberry32(3100 + k * 97);
     const n = 2 + Math.floor(trng() * 3);
     for (let b = 0; b < n; b++) {
@@ -285,8 +323,6 @@ function drawGrassTufts(ctx) {
 }
 
 // Creeping ivy on the outer stone wall's left corner + terracotta herb
-// pots framing the garden's outer corners (Rev 6 storybook depth). All in
-// the clear gravel margins, clear of beds, sundial, lantern, and drawers.
 function drawIvyAndPots(ctx) {
   // Ivy: two draping stems from the wall's top-left corner, small leaves.
   ctx.strokeStyle = '#3a5c2b';
@@ -341,9 +377,6 @@ function drawBed(ctx, state, bed) {
   ctx.beginPath(); ctx.moveTo(x + BED_W / 2, y + 8); ctx.lineTo(x + BED_W / 2, y + BED_H - 8); ctx.stroke();
 
   // Rev 7 bed finish — mitered cedar corner joints, wood-grain bevels,
-  // and dark iron corner L-brackets with brass rivets. The frame band is
-  // 12 px wide (plots start at x+12), so every bracket arm stays on wood.
-  // Wood-grain bevels: pale top/left edges, dark bottom/right edges.
   ctx.strokeStyle = 'rgba(255,225,180,0.35)';
   ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(x + 2, y + 2); ctx.lineTo(x + BED_W - 2, y + 2); ctx.stroke();
@@ -352,8 +385,6 @@ function drawBed(ctx, state, bed) {
   ctx.beginPath(); ctx.moveTo(x + 2, y + BED_H - 2); ctx.lineTo(x + BED_W - 2, y + BED_H - 2); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x + BED_W - 2, y + 2); ctx.lineTo(x + BED_W - 2, y + BED_H - 2); ctx.stroke();
   // Grain streaks along the top and bottom planks (seeded per bed) — kept
-  // faint (Rev 10: the old 0.28-alpha streaks read as ghosted text on the
-  // top rail at thumbnail scale).
   const grng = mulberry32(1200 + bed.id);
   ctx.strokeStyle = 'rgba(90,55,25,0.13)';
   ctx.lineWidth = 1;
@@ -386,8 +417,6 @@ function drawBed(ctx, state, bed) {
   }
 
   // Soft inner-wall shadows (Rev 6): the top and left cedar timbers throw
-  // a gentle shadow onto the soil (light comes from the upper right),
-  // giving the bed a sunken, handcrafted depth at thumbnail scale.
   const shTop = ctx.createLinearGradient(0, y, 0, y + 18);
   shTop.addColorStop(0, 'rgba(40,25,10,0.20)');
   shTop.addColorStop(1, 'rgba(40,25,10,0)');
@@ -398,12 +427,25 @@ function drawBed(ctx, state, bed) {
   shLeft.addColorStop(1, 'rgba(40,25,10,0)');
   ctx.fillStyle = shLeft;
   ctx.fillRect(x + 6, y + 6, 16, BED_H - 12);
+
+  // Rev 20: true 2.5D raised-bed front face — a shaded 14 px cedar plank
+  // face along the bottom exterior, with a plank line, corner posts, and a
+  // crisp ground cast shadow, so the bed reads as solid elevated timber.
+  const fy = y + BED_H + 4;
+  ctx.fillStyle = '#7a4a26';
+  roundRect(ctx, x - 4, fy, BED_W + 8, 14, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#6B4127';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, fy + 7); ctx.lineTo(x + BED_W, fy + 7); ctx.stroke();
+  ctx.fillStyle = '#5a3a1a';
+  ctx.fillRect(x - 4, fy, 6, 14);
+  ctx.fillRect(x + BED_W - 2, fy, 6, 14);
+  ctx.fillStyle = 'rgba(40,25,10,0.28)';
+  ctx.fillRect(x - 2, fy + 14, BED_W + 4, 3);
 }
 
 // Gently undulating tilled-soil ridge (Rev 12): a wavy line instead of a
-// ruler-straight furrow, so beds read as dug earth, not lined paper.
-// The wave is seeded, so the highlight and shadow passes of one ridge
-// (same seed) share exactly the same shape.
 function wavyRidge(ctx, x0, x1, yBase, amp, seed) {
   const rng = mulberry32(seed);
   const ph = rng() * Math.PI * 2;
@@ -442,9 +484,6 @@ function drawPlotSoil(ctx, state, plot, px, py) {
     }
   }
   // Parched hairline cracks — organic branching hairlines, not the old
-  // "> <" chevron brackets (they read as giant angle brackets at thumbnail).
-  // Rev 8: the random walk is clipped to the plot — unclipped, the cracks
-  // escaped their plot boxes and crossed cedar dividers and gravel.
   if (plot.moisture < 12) {
     ctx.save();
     ctx.beginPath();
@@ -477,11 +516,6 @@ function drawPlotSoil(ctx, state, plot, px, py) {
     ctx.restore();
   }
   // Watered soil: rich dark loam with raised furrow ridges (light top edge
-  // + dark bottom edge per ridge), undulating like the dry furrows (Rev 12).
-  // Rev 11: the pale-blue glint dots are gone — they read as stray
-  // pale-grey dots floating inside the dark wet plots. The ridge highlight
-  // alone carries the damp sheen. Both passes share one seed per ridge, so
-  // highlight and shadow follow exactly the same wave.
   if (plot.moisture >= 70) {
     for (let f = 1; f <= 3; f++) {
       const fy = py + (PLOT_H * f) / 4;
@@ -515,16 +549,11 @@ function drawPlotSoil(ctx, state, plot, px, py) {
     }
   }
   // Companion & soil telegraphs — diegetic art, no text pills: the numbers
-  // (+15 Pea, +25% Marigold, moisture %) live only in the hover card and
-  // the Almanac ledger, never on the tiles.
   const nb = orthogonalNeighbours(plot.id);
   const hasPea = nb.some((n) => state.plots[n].crop === 'pea');
   const hasMarigold = nb.some((n) => state.plots[n].crop === 'marigold');
   if (hasMarigold) {
     // Organic marigold polish: fallen petals + a warm golden wash along the
-    // plot edge. The old gold ring + drawn star read as a flat UI decal
-    // beside the organic clover tufts, so both are gone — no geometry, just
-    // garden litter. The +25% number lives only in the hover card/ledger.
     const wash = ctx.createRadialGradient(px + PLOT_W / 2, py + PLOT_H / 2, 6, px + PLOT_W / 2, py + PLOT_H / 2, PLOT_W * 0.62);
     wash.addColorStop(0, 'rgba(232,145,45,0.10)');
     wash.addColorStop(1, 'rgba(232,145,45,0)');
@@ -555,8 +584,6 @@ function drawPlotSoil(ctx, state, plot, px, py) {
     ctx.beginPath(); ctx.moveTo(clx, cly + 4); ctx.lineTo(clx, cly + 11); ctx.stroke();
   }
   // Damp loam sheen (Rev 10): a soft glossy highlight across the plot's
-  // top-left, no icon — the bright-blue teardrop read as a pasted UI
-  // symbol on every wet plot.
   if (plot.moisture >= 70) {
     const sheen = ctx.createRadialGradient(px + PLOT_W * 0.3, py + PLOT_H * 0.25, 4, px + PLOT_W * 0.3, py + PLOT_H * 0.25, PLOT_W * 0.5);
     sheen.addColorStop(0, 'rgba(255,230,190,0.13)');
@@ -571,9 +598,6 @@ function drawPlotSoil(ctx, state, plot, px, py) {
 
 export function drawHover(ctx, state) {
   // Rev 9: the hover ring is a morning-phase affordance only. When the
-  // Day-End Almanac is open (phase 'ledger'), state.hover is stale from
-  // the last plot the mouse touched, and the bright white ring showed
-  // through around the modal in Shot 4 — suppress it outright.
   if (state.hover == null || state.phase !== 'morning') return;
   const p = state.plots[state.hover];
   if (!p) return;
@@ -612,15 +636,11 @@ function drawBarrel(ctx, state) {
     ctx.beginPath(); ctx.arc(rx, b.y + b.h - 27.5, 1.6, 0, Math.PI * 2); ctx.fill();
   }
   // Brass spigot protruding from the right side, just under the lower hoop
-  // (kept clear of the centred RAIN BARREL label), plus a highlight
-  // streak so the barrel reads as wood + metal, not a plain brown box.
   ctx.fillStyle = '#d4af37';
   ctx.fillRect(b.x + b.w - 2, b.cy + 6, 10, 6);
   ctx.fillStyle = 'rgba(255,220,160,0.35)';
   ctx.fillRect(b.x + 8, b.y + 8, 5, b.h - 16);
   // Water surface with concentric ripples (Rev 7): still water reads as a
-  // flat blue disc, so two pale ripple rings + a centre glint give it
-  // depth. Deterministic — no time phase, so captures stay byte-stable.
   ctx.fillStyle = '#4fa8d8';
   ctx.beginPath(); ctx.ellipse(b.cx, b.y + 8, b.w / 2 - 8, 7, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#2f7fb0';
@@ -631,10 +651,11 @@ function drawBarrel(ctx, state) {
   ctx.beginPath(); ctx.ellipse(b.cx, b.y + 8, 13, 2.8, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.7)';
   ctx.beginPath(); ctx.arc(b.cx - 8, b.y + 6, 1.6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f6ead0';
+  // Rev 19: label moved beneath the barrel onto the flagstones (was on the
+  ctx.fillStyle = '#3a2c1c';
   ctx.font = 'bold 11px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('RAIN BARREL', b.cx, b.y + b.h - 12);
+  ctx.fillText('RAIN BARREL', b.cx, b.y + b.h + 16);
 }
 
 function drawSundial(ctx, state, t) {
@@ -688,20 +709,18 @@ function drawSundial(ctx, state, t) {
 }
 
 // Wooden potting bench against the upper stone wall, in the gap between the
-// two north beds: stacked terracotta pots and seed tins on the top plank, a
-// spare pot on the lower shelf. Pure set dressing — no hit region.
 function drawPottingBench(ctx) {
-  const x0 = 606, x1 = 674, topY = 96;
-  contactShadow(ctx, 640, 152, 36, 8, 0.20);
+  const x0 = 606, x1 = 674, topY = 91;
+  contactShadow(ctx, 640, 147, 36, 8, 0.20);
   // Legs.
   ctx.fillStyle = '#6e4525';
   ctx.fillRect(611, topY + 12, 7, 42);
   ctx.fillRect(662, topY + 12, 7, 42);
   // Lower shelf + spare pot.
   ctx.fillStyle = '#8a5a33';
-  roundRect(ctx, 610, 126, 60, 8, 3);
+  roundRect(ctx, 610, 121, 60, 8, 3);
   ctx.fill();
-  terracottaPot(ctx, 646, 108, 20, 18);
+  terracottaPot(ctx, 646, 103, 20, 18);
   // Top plank.
   ctx.fillStyle = '#a9743f';
   roundRect(ctx, x0, topY, x1 - x0, 12, 4);
@@ -709,16 +728,16 @@ function drawPottingBench(ctx) {
   ctx.strokeStyle = '#6e4525'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(x0 + 4, topY + 6); ctx.lineTo(x1 - 4, topY + 6); ctx.stroke();
   // Stacked terracotta pots (left) + seed tins (right) on the top plank.
-  terracottaPot(ctx, 614, 76, 24, 20);
-  terracottaPot(ctx, 618, 58, 16, 18);
+  terracottaPot(ctx, 614, 71, 24, 20);
+  terracottaPot(ctx, 618, 53, 16, 18);
   const tinColors = ['#b03a2e', '#3a5c2b', '#d4af37'];
   for (let i = 0; i < 3; i++) {
     const tx = 644 + i * 10;
     ctx.fillStyle = tinColors[i];
-    roundRect(ctx, tx, 78, 8, 18, 2);
+    roundRect(ctx, tx, 73, 8, 18, 2);
     ctx.fill();
     ctx.fillStyle = 'rgba(246,234,208,0.9)';
-    ctx.fillRect(tx + 1.5, 84, 5, 5);
+    ctx.fillRect(tx + 1.5, 79, 5, 5);
   }
 }
 
@@ -740,16 +759,10 @@ function terracottaPot(ctx, x, y, w, h) {
 }
 
 // Late light pass: warm diagonal sunlight shafts + ambient butterflies.
-// Called after the plants (so the light falls over the garden) and before
-// the UI (so text stays crisp). Skipped at dusk, where the lantern glow
-// already carries the mood.
 export function drawLight(ctx, state, t) {
   const dusk = state.phase === 'ledger' || state.phase === 'festival';
   if (dusk) {
     // Fireflies near Beds 1 and 3 (Rev 11): 6 soft glowing dots drifting
-    // slowly in the clear gravel margins, so Shot 4 pops at thumbnail
-    // scale. All sit left of the Almanac modal (x < 560) and clear of
-    // the gardener's bottom-path parking spot (188,562).
     const flies = [[20, 180], [20, 450], [300, 312], [500, 312], [170, 590], [430, 590]];
     for (let i = 0; i < flies.length; i++) {
       const [fx, fy] = flies[i];
@@ -768,9 +781,6 @@ export function drawLight(ctx, state, t) {
     return;
   }
   // Feathered sunlight washes (Rev 12): the old hard-edged diagonal
-  // parallelograms read as crisp geometric bands. Each beam is now a
-  // rotated rect filled with a gradient that fades smoothly to 0 at both
-  // side edges, so the courtyard feels genuinely sunlit.
   for (let i = 0; i < 3; i++) {
     const x0 = 180 + i * 320;
     ctx.save();
@@ -786,18 +796,8 @@ export function drawLight(ctx, state, t) {
     ctx.restore();
   }
   // Butterflies hover over the blooming flower heads (Rev 13): the Rev 12
-  // anchors sat on the bare bottom pavers below Beds 3/4. bloomHead reads
-  // the exact drawn head position from the plant layout, so each butterfly
-  // overlaps petals — a small wander keeps it over the bloom, never on the
-  // gardener's straw hat (no gardener ever stands on a plot). Rev 14: each
-  // butterfly anchors to the best bloom of its species (bestBloomHead), not
-  // a fixed plot — fixed plot 12 is a stage-0 sprout on Days 6–7, while
-  // plot 7 (Bed 2 bottom-right) is already a blooming sunflower on both
-  // shot days, and plot 4 (Bed 2 top-left) is the best marigold.
   const headS = bestBloomHead(state.plots, PLOTS, 'sunflower');
   // Rev 15: the marigold butterfly prefers the opposite half from the
-  // sunflower's anchor, so Shot 1 pairs a Bed 3 Marigold (bottom-left)
-  // with the Bed 2 Sunflower (bottom-right) instead of crowding Bed 2.
   const headM = bestBloomHead(state.plots, PLOTS, 'marigold', headS ? (headS.x < 640 ? 'right' : 'left') : null);
   if (headM) drawButterfly(ctx, headM.x + 10 * Math.sin(t * 0.11), headM.y - 2 + 5 * Math.sin(t * 0.23), t);
   if (headS) drawButterfly(ctx, headS.x + 10 * Math.sin(t * 0.09 + 2), headS.y - 2 + 5 * Math.sin(t * 0.17 + 1), t + 3);
@@ -808,8 +808,6 @@ function drawButterfly(ctx, x, y, t) {
   ctx.save();
   ctx.translate(x, y);
   // 1.5x (Rev 12): the old wings shrank to ~3-px stray dots at thumbnail
-  // scale. Warm cream/amber inner-wing accents keep them reading as
-  // butterflies, not pink specks.
   ctx.scale(1.5, 1.5);
   ctx.fillStyle = '#e8a0c0';
   ctx.beginPath(); ctx.ellipse(-4, -2 - flap * 2, 5, 3 + flap * 2, -0.4, 0, Math.PI * 2); ctx.fill();
