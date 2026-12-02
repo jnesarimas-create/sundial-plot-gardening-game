@@ -171,7 +171,7 @@ async function endDayAndBegin() {
   await pressKey('e');
   await waitFor(phaseIs('ledger'), 'ledger after End Day');
   await sleep(200);
-  await clickAt(910, 550); // Begin Day button (BEGIN_BTN 800,528 + centre)
+  await clickAt(910, 530); // Begin Day button (BEGIN_BTN 800,508 + centre)
   await waitFor(phaseIs('morning'), 'morning after Begin Day');
   await sleep(150);
 }
@@ -280,6 +280,19 @@ await waitFor(dayIs(7), 'Day 7 morning');
 await waterPlots([8, 9, 10]);
 await mulchPlots([8, 9, 10]);
 await waterPlots([0]);
+// Park the gardener in the open middle lane (Rev 16): the (628,195)
+// spot put the brass rose ~18 px onto Bed 2's left cedar rail (x=672)
+// — geometrically forced by the 70 px corridor between the hover card
+// (x<=602) and the rail, since the gardener+can spans ~90 px facing
+// east. Gemini's suggested (540,325) is NOT usable: the plot-8 hover
+// tooltip spans x 334-602, y 175-326 (measured in Rev 15 shot 02), and
+// the gardener's hat/head/torso at (540,325) would sit behind it —
+// drawUI paints the tooltip after the gardener. Nearest clean spot in
+// the same middle lane is (200,306), west of the lantern: hat ~15 px
+// clear of the lantern cage, ~110 px clear of the tooltip, can facing
+// west with the rose ~525 px clear of Bed 2's rail.
+await clickAt(200, 306);
+await waitFor(idle, 'gardener parked clear of potting bench');
 await pressKey('c');
 await sleep(300);
 {
@@ -310,7 +323,13 @@ await clickPlot(11); // +2 Heirloom Tomato
 await waitFor(hasPop, 'tomato harvest pop');
 await clickPlot(0); // +2 Golden Carrot
 await waitFor(hasPop, 'carrot harvest pop');
-await sleep(250);
+// Park the gardener clear of the pop lanes (Rev 10): Rev 9's gardener
+// ended at plot 0's south rim (188,302), right in the x≈188 pop lane,
+// and the ★ Marigold aura pop crossed his chin and trowel. The gravel
+// gap between the north and south beds (330,302) is clear of both the
+// x≈188 and x≈460 lanes; the pop has ~70% alpha left when he arrives.
+await clickAt(330, 302);
+await waitFor(idle, 'gardener parked clear of pop lanes');
 // Move the mouse off the plots so no "Empty plot" hover tooltip shows in
 // the shot (the mouse is still over plot 0, which was just harvested).
 const neutral3 = toPage(640, 620);
@@ -364,7 +383,16 @@ await plantOnly([13], '4'); // Carrot
 // Ledger target (validated): 8/16 damp, 8 advanced, 5 ripe, +108g earnings,
 // Rain tomorrow. Plots 8 and 9 are already mulched from Day 7 — water only.
 await mulchPlots([0, 1, 3, 5, 6, 12]);
-await waterPlots([0, 1, 3, 5, 6, 12, 8, 9]);
+// Water the dusk plots (Rev 10: plot 8 last — it parks the gardener on
+// plot 8's west rim (26,387), visible at the ledger shot's far left;
+// Rev 9's order ended him behind the Almanac modal).
+await waterPlots([0, 1, 3, 5, 6, 12, 9, 8]);
+// Park the gardener on the bottom path for the ledger shot (Rev 11):
+// plot 8's east rim (622,387) sits behind the Almanac modal (x>=560),
+// and its old west rim (26,387) clipped the hat off the left edge.
+// (188,562) is clear of the modal, the beds, and the viewport edge.
+await clickAt(188, 562);
+await waitFor(idle, 'gardener parked for ledger shot');
 await pressKey('e');
 await waitFor(phaseIs('ledger'), 'ledger for shot 04');
 await sleep(300);
