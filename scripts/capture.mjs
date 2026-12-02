@@ -265,7 +265,11 @@ await pressKey('w');
   // Move the mouse off the plot so the hover tooltip clears for a clean hero.
   const neutral = toPage(640, 620);
   await page.mouse.move(neutral.x, neutral.y);
-  await sleep(120);
+  // Rev 20: 30 ms settle (was 120 ms) — the 0.6 s pour window is tight:
+  // detection lag + settle + screenshot must land mid-pour, and the Rev 20
+  // run missed the spray with the 120 ms sleep. The hover clears on the
+  // next frame (~16 ms), so 30 ms is ample.
+  await sleep(30);
   const shot = await shoot('01-hero-watering');
   results.shots.push({ ...shot, day: 6, note: 'Day 6 morning, mid-pour on Bed 2 pea, 4-stage spread' });
   await waitFor(idle, 'idle after shot 01 pour');
