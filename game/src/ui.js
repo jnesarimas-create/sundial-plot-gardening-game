@@ -288,17 +288,21 @@ function drawCalendarDrawer(ctx, state) {
     // right-aligned on the title row, so the "Ripens:" line can live on
     // the bottom row exactly like the sunny/cloudy days (Rev 8 — Rev 7 put
     // Day 10/12 icons in the title row, which read as a layout bug next
-    // to Days 2–8 and Day 11).
+    // to Days 2–8 and Day 11). Rev 9: the full "Free watering +50." /
+    // "Harvest Festival!" notes crowded the "Day N" label to a ~0–5 px gap
+    // on the 190 px cards — shortened to "+50 water" / "Festival!" (the
+    // weather line below already says Rain / Harvest Festival), leaving a
+    // clean 50+ px gap.
     if (w.weather === 'rain') {
       if (RIPEN_DOTS[day] && !current) {
         ctx.fillStyle = '#2f7fb0'; ctx.font = 'bold 12px Georgia, serif';
-        ctx.textAlign = 'right'; ctx.fillText('Free watering +50.', cx + cardW - 10, cy + 22); ctx.textAlign = 'left';
+        ctx.textAlign = 'right'; ctx.fillText('+50 water', cx + cardW - 10, cy + 22); ctx.textAlign = 'left';
       } else { ctx.fillStyle = '#2f7fb0'; ctx.font = 'bold 12px Georgia, serif'; ctx.fillText('Free watering +50.', cx + 10, cy + 62); }
     }
     if (w.weather === 'festival') {
       if (RIPEN_DOTS[day] && !current) {
         ctx.fillStyle = '#b8860b'; ctx.font = 'bold 12px Georgia, serif';
-        ctx.textAlign = 'right'; ctx.fillText('Harvest Festival!', cx + cardW - 10, cy + 22); ctx.textAlign = 'left';
+        ctx.textAlign = 'right'; ctx.fillText('Festival!', cx + cardW - 10, cy + 22); ctx.textAlign = 'left';
       } else { ctx.fillStyle = '#b8860b'; ctx.font = 'bold 12px Georgia, serif'; ctx.fillText('Harvest Festival!', cx + 10, cy + 62); }
     }
     // Maturity dots: every day with ripens shows "Ripens: [icons] ×N" on
@@ -513,8 +517,9 @@ export function drawCropIcon(ctx, cropId, x, y, r) {
 
 // --- Day-End Almanac ledger ---------------------------------------------------
 
-export const LEDGER = { x: 560, y: 118, w: 620, h: 470 };
-export const BEGIN_BTN = { x: 800, y: 528, w: 220, h: 44 };
+// Rev 17: modal +20 px, clears the barrel crescent.
+export const LEDGER = { x: 560, y: 98, w: 620, h: 470 };
+export const BEGIN_BTN = { x: 800, y: 508, w: 220, h: 44 };
 
 // Mini drawn icons (~13 px, centred on x, y) for the Almanac ledger rows
 // and the tomorrow forecast — a visual depth summary, no text glyphs.

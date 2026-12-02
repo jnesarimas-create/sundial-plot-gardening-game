@@ -28,6 +28,63 @@ function stem(ctx, x, yBase, h, color) {
   ctx.stroke();
 }
 
+// Deterministic sub-plant layout (Rev 13): stem positions, heights and the
+// ±6–8 px depth stagger every sub-plant shares. drawPlant and the butterfly
+// anchor in render-world.js both read it, so the butterflies hover over the
+// exact drawn flower heads instead of guessed plot coordinates.
+export function subPlantLayout(plot) {
+  const crop = cropById(plot.crop);
+  const stage = growthStage(crop, plot.grown);
+  const ripe = isRipe(crop, plot.grown);
+  const rng = mulberry32(plot.id * 7919 + 13);
+  const n = stage === 0 ? 3 : stage === 1 ? 3 : crop.id === 'sunflower' ? 3 : 4;
+  const span = PLOT_W * (0.55 + rng() * 0.15);
+  const baseY = plot.cy + 34;
+  const plants = [];
+  for (let i = 0; i < n; i++) {
+    const off = (i - (n - 1) / 2) * (span / Math.max(n - 1, 1));
+    const jitter = (rng() - 0.5) * 10;
+    const hScale = 0.82 + rng() * 0.3;
+    const h = (STAGE_H[stage] + (ripe ? 6 : 0)) * hScale;
+    const yJit = (i % 2 === 0 ? 1 : -1) * (6 + rng() * 2); // alternating ±6–8 px stagger (Rev 12)
+    plants.push({ bx: plot.cx + off + jitter, by: baseY - yJit, h, tilt: (rng() - 0.5) * 0.14 });
+  }
+  return { span, plants, stage };
+}
+
+// Centre bloom position of a plot's flower head (Rev 13): the exact head
+// drawSinglePlant draws at (bx, by - h), so a butterfly anchored here
+// overlaps petals instead of bare pavers. Null when the plot is empty or
+// the plant is a stage-0 seedling — stage 0 draws two leaves and no head,
+// so a butterfly anchored there would perch on a mud sprout (Rev 14).
+// (A literal stage >= 3 gate would delete both butterflies from every
+// shot: no marigold/sunflower reaches stage 3 on Days 6–7. Stage 1 already
+// draws the full pom-pom/disc, which the Rev 13 audit called blooming.)
+export function bloomHead(plot) {
+  if (!plot.crop) return null;
+  const { plants, stage } = subPlantLayout(plot);
+  if (stage < 1) return null;
+  const c = plants[Math.floor((plants.length - 1) / 2)];
+  return { x: c.bx, y: c.by - c.h };
+}
+
+// Best bloom anchor for one species (Rev 14): the highest-stage plot of
+// that crop with a drawn head (stage >= 1); lowest id wins ties. Rev 15:
+// preferHalf ('left'|'right') re-ties top-stage candidates toward one
+// courtyard half (bed x < 640 = left); no candidate there falls back to
+// lowest id — never a sprout or bare soil.
+export function bestBloomHead(plots, geo, cropId, preferHalf = null) {
+  let best = null;
+  for (const p of plots) {
+    if (p.crop !== cropId) continue;
+    const stage = growthStage(cropById(cropId), p.grown);
+    if (stage < 1) continue;
+    const onHalf = preferHalf !== null && (geo[p.id].x < 640) === (preferHalf === 'left');
+    if (!best || stage > best.stage || (stage === best.stage && onHalf && !best.onHalf)) best = { id: p.id, stage, onHalf };
+  }
+  return best ? bloomHead({ ...plots[best.id], cx: geo[best.id].cx, cy: geo[best.id].cy }) : null;
+}
+
 export function drawPlant(ctx, plot, state, t) {
   if (!plot.crop) return;
   const crop = cropById(plot.crop);
@@ -39,38 +96,39 @@ export function drawPlant(ctx, plot, state, t) {
   // A lush cluster, not one skinny stem: 3–5 sub-plants spread across
   // 55–70% of the 264 px plot width. Rev 4 drew a single ~40 px stem per
   // plot and left ~85–90% bare flat dirt — the primary pairwise bottleneck.
-  const rng = mulberry32(plot.id * 7919 + 13);
-  const n = stage === 0 ? 3 : stage === 1 ? 3 : crop.id === 'sunflower' ? 3 : 4;
-  const span = PLOT_W * (0.55 + rng() * 0.15);
-  // One wide soil shadow under the whole cluster — elongated eastward at
-  // dusk, when the low sun throws long golden-hour shadows.
-  const shCx = dusk ? cx + 18 : cx;
-  const shRx = dusk ? span / 2 + 34 : span / 2 + 16;
-  const sg = ctx.createRadialGradient(shCx, baseY + 4, 2, shCx, baseY + 4, shRx);
-  sg.addColorStop(0, dusk ? 'rgba(40,25,10,0.42)' : 'rgba(40,25,10,0.32)');
-  sg.addColorStop(1, 'rgba(40,25,10,0)');
-  ctx.fillStyle = sg;
-  ctx.beginPath(); ctx.ellipse(shCx, baseY + 4, shRx, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // Rev 13: the wide soil shadow under the whole cluster is gone — it read
+  // as one flat elliptical band and flattened depth. Grounding now comes
+  // from the per-sub-plant contact shadows in the loop below.
+  const { span, plants } = subPlantLayout(plot);
   // Pea trellis (Rev 8): one bamboo lattice per plot, behind the vines —
   // Rev 7 peas read as evenly spaced thin vertical stems with no support.
   if (crop.id === 'pea' && stage >= 1) {
     const hMax = (STAGE_H[stage] + (ripe ? 6 : 0)) * 1.12;
     drawPeaTrellis(ctx, cx, baseY, span, hMax);
   }
-  for (let i = 0; i < n; i++) {
-    const off = (i - (n - 1) / 2) * (span / Math.max(n - 1, 1));
-    const jitter = (rng() - 0.5) * 10;
-    const hScale = 0.82 + rng() * 0.3;
-    const h = (STAGE_H[stage] + (ripe ? 6 : 0)) * hScale;
-    const yJit = rng() * 12; // stagger the planting line so the cluster fills the plot vertically too
-    const bx = cx + off + jitter;
-    const by = baseY - yJit;
-    // Per-sub-plant micro-variation (Rev 6): a small dark base shadow
-    // grounding each stem, a slight lean so no two stems are parallel,
-    // and a sunlit top highlight (drawn inside drawSinglePlant).
-    ctx.fillStyle = 'rgba(40,25,10,0.28)';
-    ctx.beginPath(); ctx.ellipse(bx, by + 2, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
-    const tilt = (rng() - 0.5) * 0.14;
+  // Leafy cushion under marigolds (Rev 11): the heads sat on 3 sparse
+  // vertical stems with wide bare gaps — a low rosette of broad leaves
+  // fills the plot base so the bed reads lush at thumbnail scale.
+  if (crop.id === 'marigold' && stage >= 1) {
+    const crng = mulberry32(plot.id * 331 + 7);
+    for (let k = 0; k < 4; k++) {
+      const lx = cx - span / 2 + (k + 0.5) * (span / 4) + (crng() - 0.5) * 8;
+      ctx.fillStyle = k % 2 ? '#5a8a42' : crop.leaf;
+      ctx.beginPath(); ctx.ellipse(lx, baseY - 2 - crng() * 5, 13, 5, (crng() - 0.5) * 0.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  for (let i = 0; i < plants.length; i++) {
+    const { bx, by, h, tilt } = plants[i];
+    // Per-sub-plant contact shadow (Rev 13): a soft shadow tucked directly
+    // under each stem — offset east at dusk, when the low sun throws long
+    // golden-hour shadows. Each stem grounds itself, so the ±6–8 px depth
+    // stagger reads with crisp 3D grounding instead of one flat band.
+    const shx = dusk ? bx + 5 : bx;
+    const sg = ctx.createRadialGradient(shx, by + 3, 1, shx, by + 3, 12);
+    sg.addColorStop(0, dusk ? 'rgba(40,25,10,0.40)' : 'rgba(40,25,10,0.30)');
+    sg.addColorStop(1, 'rgba(40,25,10,0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath(); ctx.ellipse(shx, by + 3, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(tilt);
@@ -82,16 +140,40 @@ export function drawPlant(ctx, plot, state, t) {
 function drawPeaTrellis(ctx, cx, baseY, span, hMax) {
   const half = span / 2 + 8;
   const top = baseY - hMax - 8;
-  ctx.strokeStyle = '#c9a227';
-  ctx.lineWidth = 2;
+  // Weathered bamboo uprights + twine cross-ties (Rev 10: the lemon-yellow
+  // #c9a227 wires read as glowing neon fence against the cedar beds).
+  ctx.strokeStyle = '#A88052';
+  ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(cx - half, baseY); ctx.lineTo(cx - half, top); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(cx + half, baseY); ctx.lineTo(cx + half, top); ctx.stroke();
+  ctx.strokeStyle = '#8C653B';
+  ctx.lineWidth = 1.5;
   for (const fy of [baseY - hMax * 0.25, baseY - hMax * 0.55, baseY - hMax * 0.85]) {
     ctx.beginPath(); ctx.moveTo(cx - half, fy); ctx.lineTo(cx + half, fy); ctx.stroke();
   }
-  ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.moveTo(cx - half, baseY - hMax * 0.55); ctx.lineTo(cx + half, baseY - hMax * 0.85); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(cx + half, baseY - hMax * 0.55); ctx.lineTo(cx - half, baseY - hMax * 0.85); ctx.stroke();
+  // Climbing tendrils + white pea blossoms woven along the lattice.
+  const trng = mulberry32(Math.round(cx * 7 + baseY));
+  ctx.strokeStyle = '#4e7a3a';
+  ctx.lineWidth = 1.5;
+  for (let k = 0; k < 3; k++) {
+    const tx0 = cx - half + 8 + trng() * (span - 8);
+    const ty0 = baseY - hMax * (0.2 + trng() * 0.6);
+    ctx.beginPath(); ctx.moveTo(tx0, ty0);
+    ctx.quadraticCurveTo(tx0 + 6, ty0 - 6, tx0 + 2, ty0 - 12); ctx.stroke();
+  }
+  for (let k = 0; k < 2; k++) {
+    const bx = cx - half + 14 + trng() * (span - 20);
+    const by = baseY - hMax * (0.3 + trng() * 0.5);
+    ctx.fillStyle = '#f6ead0';
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      ctx.beginPath(); ctx.arc(bx + Math.cos(a) * 2.5, by + Math.sin(a) * 2.5, 2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#d4af37';
+    ctx.beginPath(); ctx.arc(bx, by, 1.2, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function drawSinglePlant(ctx, crop, stage, ripe, x, baseY, h, t, seed) {
@@ -131,35 +213,45 @@ function drawCropHead(ctx, crop, stage, ripe, x, y, t, id, h) {
   switch (crop.id) {
     case 'radish': {
       // Right-side up (Rev 8): the red bulb sits half-nestled in the soil
-      // line (local y = h) with pale root tips below it; the leafy top is
-      // at the stem head. Rev 7 drew the bulb perched at the top of a tall
-      // green stem — upside down.
-      ctx.strokeStyle = '#f6ead0';
-      ctx.lineWidth = 1.5;
-      for (const [rx, rl] of [[-4, 8], [0, 11], [4, 7]]) {
-        ctx.beginPath(); ctx.moveTo(rx, h + 2); ctx.lineTo(rx + 1, h + 2 + rl); ctx.stroke();
-      }
+      // line (local y = h) with the leafy top at the stem head. Rev 7
+      // drew the bulb perched at the top of a tall green stem — upside down.
+      // Small dark loam mound at the bulb base (Rev 11): the old pale root
+      // lines dangled below the bulb over the drop shadow, reading as
+      // white threads — the bulb now sits half-buried in a mound instead.
+      ctx.fillStyle = '#4a3220';
+      ctx.beginPath(); ctx.ellipse(0, h + 3, 11, 4, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = crop.color;
       ctx.beginPath(); ctx.ellipse(0, h - 4, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ff8a7a';
       ctx.beginPath(); ctx.ellipse(-3, h - 7, 4, 3, -0.4, 0, Math.PI * 2); ctx.fill();
       if (ripe) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-4, h - 5, 2, 0, Math.PI * 2); ctx.fill(); }
-      // Leafy tuft above the head.
-      ctx.strokeStyle = crop.leaf;
-      ctx.lineWidth = 2.5;
-      for (const [lx, tip] of [[-6, -14], [0, -18], [6, -14]]) {
-        ctx.beginPath(); ctx.moveTo(0, 2); ctx.quadraticCurveTo(lx * 0.6, -8, lx, tip); ctx.stroke();
+      // Fuller scalloped rosette (Rev 10): 5 broad filled leaves fanning
+      // out, root tips tucked in the loam — Rev 9's 3 thin strokes read as
+      // bare vertical sticks beside the lush tomato bushes.
+      ctx.fillStyle = crop.leaf;
+      for (const [la, ll] of [[-1.1, 17], [-0.55, 19], [0, 20], [0.55, 19], [1.1, 17]]) {
+        ctx.beginPath();
+        ctx.ellipse(Math.sin(la) * ll * 0.45, 2 - Math.cos(la) * ll * 0.55, 5, ll * 0.5, la, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.fillStyle = '#7fae56';
+      ctx.beginPath(); ctx.ellipse(0, -14, 4, 7, 0, 0, Math.PI * 2); ctx.fill();
       break;
     }
     case 'marigold': {
-      // Fuller pom-pom bloom (Rev 8): 10 petals + a smaller secondary
-      // bloom, bigger when ripe.
-      const r = ripe ? 13 : 9;
+      // Larger ruffled saffron pom-pom (Rev 10): 12 outer petals + 6 inner
+      // saffron petals, bigger when ripe — Rev 9's small flat dots read as
+      // sparse yellow specks beside the lush tomato bushes.
+      const r = ripe ? 15 : 11;
       ctx.fillStyle = crop.bloom;
-      for (let p = 0; p < 10; p++) {
-        const a = (p / 10) * Math.PI * 2;
+      for (let p = 0; p < 12; p++) {
+        const a = (p / 12) * Math.PI * 2;
         ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.7, Math.sin(a) * r * 0.7, r * 0.55, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#f2a541';
+      for (let p = 0; p < 6; p++) {
+        const a = ((p + 0.5) / 6) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, r * 0.4, 0, Math.PI * 2); ctx.fill();
       }
       ctx.fillStyle = crop.color;
       ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.fill();
@@ -262,6 +354,7 @@ export function drawGardener(ctx, state, t) {
   const bob = g.walking ? Math.sin(t * 10) * 2 : Math.sin(t * 2) * 0.8;
   const pouring = g.pouring > 0;
   const dir = g.facing >= 0 ? 1 : -1;
+  const dusk = state.phase === 'ledger' || state.phase === 'festival';
 
   // Shadow (soft radial gradient), widened for the 1.35x figure.
   const gsh = ctx.createRadialGradient(x, y + 16, 2, x, y + 16, 30);
@@ -335,12 +428,16 @@ export function drawGardener(ctx, state, t) {
   ctx.strokeStyle = '#2B1C12';
   ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.ellipse(x, y - 20 - bob, 18, 5, 0, 0, Math.PI * 2); ctx.stroke();
+  if (dusk) { // Rev 17: moonlight rim, upper-left brim, dusk
+    ctx.strokeStyle = 'rgba(205,228,255,0.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(x, y - 20 - bob, 17, 4, 0, Math.PI * 0.95, Math.PI * 1.5); ctx.stroke();
+  }
   ctx.restore(); // end the 1.35x body scale
 
   // Held tool in front, on the facing side (world coords, clear of the body).
   const hx = x + dir * 19;
   const hy = y - 4 - bob;
-  if (state.selected === 'water') drawWateringCan(ctx, hx, hy, pouring, dir, t);
+  if (state.selected === 'water') drawWateringCan(ctx, hx, hy, pouring, dir, t, dusk);
   else if (state.selected === 'harvest') drawTrowel(ctx, hx, hy, dir);
   else if (state.selected === 'mulch') drawMulchBundle(ctx, hx, hy, dir);
   else drawSeedPacket(ctx, hx, hy, dir, state.selected.slice(5));
@@ -351,7 +448,7 @@ export function drawGardener(ctx, state, t) {
   }
 }
 
-function drawWateringCan(ctx, x, y, pouring, dir, t) {
+function drawWateringCan(ctx, x, y, pouring, dir, t, dusk) {
   ctx.save();
   ctx.translate(x, y);
   // 1.25x so the can keeps pace with the 1.35x gardener body.
@@ -372,6 +469,11 @@ function drawWateringCan(ctx, x, y, pouring, dir, t) {
   ctx.strokeStyle = '#7a3f16';
   ctx.lineWidth = 1.5;
   ctx.stroke();
+  if (dusk) { // Rev 17: moonlight, upper-left top edge
+    const lx = dir >= 0 ? -10 : 0, rx = dir >= 0 ? 0 : 10;
+    ctx.strokeStyle = 'rgba(205,228,255,0.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(lx, -10); ctx.lineTo(rx, -10); ctx.stroke();
+  }
   // Hammered-copper highlight + crisp specular streak.
   ctx.fillStyle = 'rgba(255,220,160,0.55)';
   ctx.beginPath(); ctx.ellipse(-4, -4, 7, 4, -0.4, 0, Math.PI * 2); ctx.fill();
@@ -405,42 +507,68 @@ function drawWaterArc(ctx, x, y, tx, ty, t, dir) {
   // ~42 px ahead of the can centre, at can height).
   const sx = x + dir * 42;
   const sy = y + 2;
-  // Natural downward parabolic spray: the control point sits just above
-  // the spout, so the stream leaves flat and falls onto the soil. Rev 7's
-  // control sat 34 px above the spout, so the arc looped over the
-  // gardener's head.
-  const cx = sx + (tx - sx) * 0.3;
-  const cy = sy - 4;
-  ctx.strokeStyle = 'rgba(180,220,255,0.85)';
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(sx, sy);
-  ctx.quadraticCurveTo(cx, cy, tx, ty);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.lineWidth = 1.5;
+  // The splash lands on the lower half of the target plot and the control
+  // sags below the line, so the stream always leaves the rose going
+  // down-right and falls onto the soil (Rev 10: Rev 9's arc rose up-left
+  // from the spout to the plot centre — a physics inversion on the cover).
+  ty += 26;
+  const dx = tx - sx, dy = ty - sy;
+  const len = Math.hypot(dx, dy) || 1;
+  const px = -dy / len, py = dx / len; // perpendicular (fan direction)
+  // Three delicate, slightly diverging downward-curving streams fanning
+  // out from the rose face (Rev 11: the single straight beaded cord +
+  // solid blue target ring read as a glowing tether). Each stream's
+  // control point sags below the line and fans outward, so the spray
+  // reads as a soft arching fan, never a straight cord.
+  const streams = [
+    { off: -1, w: 2, a: 0.55 },
+    { off: 0, w: 2.5, a: 0.8 },
+    { off: 1, w: 2, a: 0.55 },
+  ];
+  for (const s of streams) {
+    const ex = tx + px * s.off * 12;
+    const ey = ty + py * s.off * 12;
+    const cx = sx + dx * 0.35 + px * s.off * 10;
+    const cy = (sy + ty) / 2 + 6 + Math.abs(s.off) * 3;
+    ctx.strokeStyle = `rgba(180,220,255,${s.a})`;
+    ctx.lineWidth = s.w;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(cx, cy, ex, ey);
+    ctx.stroke();
+    // Droplets along this stream's bezier (no upward lift — they fall).
+    for (let i = 0; i < 5; i++) {
+      const p = ((i / 5) + (t * 2.2 + s.off * 0.13) % (1 / 5)) % 1;
+      const q = 1 - p;
+      const ddx = q * q * sx + 2 * q * p * cx + p * p * ex;
+      const ddy = q * q * sy + 2 * q * p * cy + p * p * ey;
+      ctx.fillStyle = `rgba(120,190,235,${0.9 - p * 0.45})`;
+      ctx.beginPath(); ctx.arc(ddx, ddy, 2.6 - p, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Thin white highlight on the central stream only.
+  const ccx = sx + dx * 0.35;
+  const ccy = (sy + ty) / 2 + 6;
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.moveTo(sx, sy - 1);
-  ctx.quadraticCurveTo(cx, cy - 1, tx, ty - 1);
+  ctx.quadraticCurveTo(ccx, ccy - 1, tx, ty - 1);
   ctx.stroke();
-  // Droplets along the actual bezier (no upward lift — they fall with it).
-  for (let i = 0; i < 12; i++) {
-    const p = (i / 12 + (t * 2.2) % (1 / 12)) % 1;
-    const q = 1 - p;
-    const dx = q * q * sx + 2 * q * p * cx + p * p * tx;
-    const dy = q * q * sy + 2 * q * p * cy + p * p * ty;
-    ctx.fillStyle = `rgba(79,168,216,${0.95 - p * 0.5})`;
-    ctx.beginPath(); ctx.arc(dx, dy, 3.4 - p * 1.2, 0, Math.PI * 2); ctx.fill();
-  }
-  // Splash ring + droplets on the soil.
-  ctx.strokeStyle = 'rgba(79,168,216,0.85)';
-  ctx.lineWidth = 2.5;
-  const r = 9 + ((t * 30) % 16);
-  ctx.beginPath(); ctx.arc(tx, ty, r, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = 'rgba(79,168,216,0.8)';
-  for (let s = 0; s < 5; s++) {
-    const a = (s / 5) * Math.PI * 2 + t;
-    ctx.beginPath(); ctx.arc(tx + Math.cos(a) * (r + 4), ty + Math.sin(a) * (r + 4) * 0.5, 2, 0, Math.PI * 2); ctx.fill();
+  // Two soft translucent concentric splash ripples + tiny mist droplets
+  // over the wet soil — no solid ring (Rev 10's heavy blue circle read
+  // as a flat target marker).
+  const r1 = 7 + ((t * 22) % 12);
+  ctx.strokeStyle = 'rgba(160,210,245,0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(tx, ty, r1, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(160,210,245,0.22)';
+  ctx.beginPath(); ctx.arc(tx, ty, r1 + 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(200,230,255,0.65)';
+  for (let m = 0; m < 5; m++) {
+    const a = (m / 5) * Math.PI * 2 + t * 0.7;
+    const mr = 10 + (m % 3) * 4;
+    ctx.beginPath(); ctx.arc(tx + Math.cos(a) * mr, ty + Math.sin(a) * mr * 0.5, 1.4, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -498,12 +626,14 @@ export function drawPops(ctx, state) {
     ctx.font = 'bold 17px Georgia, serif';
     // Dark outline + light halo so the pop reads on dark wet soil, pale
     // gravel, and green foliage alike (Rev 8 — the halo alone washed out
-    // against bright soil).
+    // against bright soil). Rev 9: the 6 px dark outline read chunky at
+    // thumbnail scale — slimmed to 3.5 px dark + 2 px halo, same two-layer
+    // structure, same legibility.
     ctx.globalAlpha = alpha;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(43,28,18,0.85)';
     ctx.strokeText(pop.text, pop.x, y);
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(246,234,208,0.95)';
     ctx.strokeText(pop.text, pop.x, y);
     ctx.fillStyle = pop.color;

@@ -2,7 +2,7 @@
 // Keyboard + mouse: click-to-walk-and-act, direct WASD movement, hotkeys,
 // and hover tracking. Every action flows through the simulation module.
 
-import { PLOTS, BARREL, WALK_SPEED } from './config.js';
+import { PLOTS, BARREL, WALK_SPEED, BED_POSITIONS, BED_W, BED_H } from './config.js';
 import { CROP_KEYS } from './crops.js';
 import { hitTest } from './ui.js';
 import { plant, water, refillCan, mulch, harvest, buySeed, sellAll, endDay, beginNextDay, selectTool } from './simulation.js';
@@ -30,6 +30,8 @@ export function attachInput(canvas, state, audio) {
     }
     if (tool === 'water') {
       if (state.canPours <= 0) { water(state, plotId); return; }
+      // Face the plot being watered so the can + arc read on the plot side.
+      state.gardener.facing = PLOTS[plotId].cx >= state.gardener.x ? 1 : -1;
       state.gardener.pouring = 0.6;
       // Geometry plot (has cx/cy) — the state plot has none, and the arc
       // needs real coordinates. (Rev 1/2 bug: pourTarget was the state plot,
@@ -65,6 +67,58 @@ export function attachInput(canvas, state, audio) {
     g.actKind = kind || null;
   }
 
+  // Where the gardener stands to act on a plot (Rev 9): the nearest point
+  // on the bed's rim / gravel path, never the plot centre. The old target
+  // (plot.cx, plot.cy + 44) put the gardener's feet inside the wet bed, so
+  // Shot 1 read as the gardener standing in the soil. Candidates: the
+  // south rim (front of the bed, preferred — a 30 px preference bonus so
+  // the gardener works the bed from its front path), the north rim (only
+  // for the south beds — the north beds' north edge is the stone wall /
+  // HUD, no standing room), and the east / west rims (centre gap / left
+  // margin, no bonus). The gardener's feet land ~18 px outside the bed
+  // frame, body on the gravel, tool + water arc still reaching the plot.
+  // Watering from the south rim put the plot ABOVE the spout, so the arc
+  // rose up-left to the plot centre (Rev 9 cover bug). Water from the
+  // nearest side rim at the plot's height instead, so the stream falls
+  // down-right onto the soil.
+  // Margin-aware stance (Rev 11): the west rim of the west beds sits at
+  // x = 26, only ~30 px from the viewport edge — the gardener's hat brim
+  // (24 px) clipped off the canvas in Shots 2/4 and stood on the potted
+  // wall ivy. For leftmost-column plots (plot.x < 120) never use the west
+  // rim: water from the east central path instead, so the stream still
+  // falls down-left onto the soil at plot height.
+  function waterRimPoint(plot) {
+    const bed = BED_POSITIONS[plot.bed];
+    const east = { x: bed.x + BED_W + 18, y: plot.cy };
+    if (plot.x < 120) return east;
+    // Rev 13: centre the gardener in the 72 px inter-bed gap. The Rev 12
+    // pixel probe showed the old west rim (bed.x - 18) put the 49 px hat
+    // brim 27 px clear of the west bed but overlapping the east bed's left
+    // rail by ~6 px (brim 634–682 vs Bed 2 rail from 672) — the overlap
+    // was on the east side, not the west. Gap centre (bed.x - 36) clears
+    // both rails by ~8 px, so the brim never touches either cedar border.
+    const west = { x: bed.x - 36, y: plot.cy };
+    return Math.abs(plot.cx - west.x) <= Math.abs(plot.cx - east.x) ? west : east;
+  }
+
+  function rimPoint(plot) {
+    const bed = BED_POSITIONS[plot.bed];
+    const cands = [
+      { x: plot.cx, y: bed.y + BED_H + 2, d: (bed.y + BED_H + 2 - plot.cy) - 30 },
+      { x: bed.x + BED_W + 18, y: plot.cy, d: Math.abs(plot.cx - (bed.x + BED_W + 18)) },
+    ];
+    // Rev 11: same margin rule as waterRimPoint — the west rim of the
+    // west beds (x = 26) clips the hat off the viewport edge.
+    if (plot.x >= 120) {
+      cands.push({ x: bed.x - 18, y: plot.cy, d: Math.abs(plot.cx - (bed.x - 18)) });
+    }
+    if (bed.y >= 90) {
+      cands.push({ x: plot.cx, y: bed.y - 18, d: Math.abs(plot.cy - (bed.y - 18)) });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    return cands[0];
+  }
+
   function handleHit(state, hit, pos) {
     if (!hit || hit.type === 'none') return;
     switch (hit.type) {
@@ -97,7 +151,8 @@ export function attachInput(canvas, state, audio) {
         break;
       case 'plot': {
         const plot = PLOTS[hit.id];
-        walkTo(state, plot.cx, plot.cy + 44, hit.id, 'plot');
+        const rim = state.selected === 'water' ? waterRimPoint(plot) : rimPoint(plot);
+        walkTo(state, rim.x, rim.y, hit.id, 'plot');
         break;
       }
       case 'walk':
@@ -151,11 +206,13 @@ export function attachInput(canvas, state, audio) {
     if (k === 'enter' || k === ' ') {
       if (state.phase === 'ledger') { beginNextDay(state); audio.click(); return; }
       if (state.phase === 'morning') {
-        // Act on the nearest plot within reach.
+        // Act on the nearest plot within reach (Rev 9: measured to the
+        // plot centre — the gardener now stands on the bed rim, up to
+        // ~190 px from the far row's centre, not on the plot itself).
         const g = state.gardener;
-        let best = null; let bestD = 120;
+        let best = null; let bestD = 200;
         for (const p of PLOTS) {
-          const d = Math.hypot(p.cx - g.x, p.cy + 44 - g.y);
+          const d = Math.hypot(p.cx - g.x, p.cy - g.y);
           if (d < bestD) { bestD = d; best = p.id; }
         }
         if (best != null) actOnPlot(state, best);

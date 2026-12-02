@@ -108,7 +108,7 @@ export const PLOTS = buildPlots();
 export function plotById(id) { return PLOTS[id]; }
 
 // Rain barrel (water refill) and brass sundial, on the bottom path strip.
-export const BARREL = { x: 1152, y: 572, w: 84, h: 64, cx: 1194, cy: 604 };
+export const BARREL = { x: 1146, y: 572, w: 84, h: 64, cx: 1188, cy: 604 };
 export const SUNDIAL = { x: 84, y: 584, r: 32, cx: 118, cy: 600 };
 
 export const GARDENER_START = { x: 640, y: 612 };
