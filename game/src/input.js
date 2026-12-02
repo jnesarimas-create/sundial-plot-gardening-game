@@ -32,15 +32,8 @@ export function attachInput(canvas, state, audio) {
       if (state.canPours <= 0) { water(state, plotId); return; }
       // Face the plot being watered so the can + arc read on the plot side.
       state.gardener.facing = PLOTS[plotId].cx >= state.gardener.x ? 1 : -1;
-      // Rev 20: pour lasts 1.5 s (was 0.6 s). The watering arc is the cover
-      // shot's hero focal, and a Playwright screenshot of this page takes
-      // 0.67-0.93 s — longer than the old pour — so the capture's frame
-      // landed after the pour ended and the arc was missing from shot 01
-      // (verified twice). 1.5 s keeps the arc on screen through the whole
-      // detection + screenshot chain, and reads better in real play too:
-      // the player actually sees the water fan. No ledger impact — the
-      // pour still waters the same plot, same amounts; only the animation
-      // beat is longer. The day does not advance on a timer.
+      // Rev 20: pour lasts 1.5 s (was 0.6 s) — the cover-shot arc must
+      // survive the 0.67–0.93 s screenshot chain; same watering, longer beat.
       state.gardener.pouring = 1.5;
       // Geometry plot (has cx/cy) — the state plot has none, and the arc
       // needs real coordinates. (Rev 1/2 bug: pourTarget was the state plot,
@@ -76,26 +69,12 @@ export function attachInput(canvas, state, audio) {
     g.actKind = kind || null;
   }
 
-  // Where the gardener stands to act on a plot (Rev 9): the nearest point
-  // on the bed's rim / gravel path, never the plot centre. The old target
-  // (plot.cx, plot.cy + 44) put the gardener's feet inside the wet bed, so
-  // Shot 1 read as the gardener standing in the soil. Candidates: the
-  // south rim (front of the bed, preferred — a 30 px preference bonus so
-  // the gardener works the bed from its front path), the north rim (only
-  // for the south beds — the north beds' north edge is the stone wall /
-  // HUD, no standing room), and the east / west rims (centre gap / left
-  // margin, no bonus). The gardener's feet land ~18 px outside the bed
-  // frame, body on the gravel, tool + water arc still reaching the plot.
-  // Watering from the south rim put the plot ABOVE the spout, so the arc
-  // rose up-left to the plot centre (Rev 9 cover bug). Water from the
-  // nearest side rim at the plot's height instead, so the stream falls
-  // down-right onto the soil.
-  // Margin-aware stance (Rev 11): the west rim of the west beds sits at
-  // x = 26, only ~30 px from the viewport edge — the gardener's hat brim
-  // (24 px) clipped off the canvas in Shots 2/4 and stood on the potted
-  // wall ivy. For leftmost-column plots (plot.x < 120) never use the west
-  // rim: water from the east central path instead, so the stream still
-  // falls down-left onto the soil at plot height.
+  // Stance point for acting on a plot (Rev 9/11/13): nearest rim point,
+  // never the plot centre (feet ~18 px outside the frame, body on gravel).
+  // South rim preferred (+30 px bonus); north rim only for south beds.
+  // Water from the side rim at plot height so the arc falls onto the soil.
+  // Leftmost plots (x < 120) use the east path (west rim clips the brim);
+  // gap centre (bed.x - 36) clears both rails by ~8 px.
   function waterRimPoint(plot) {
     const bed = BED_POSITIONS[plot.bed];
     const east = { x: bed.x + BED_W + 18, y: plot.cy };

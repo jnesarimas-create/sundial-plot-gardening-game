@@ -1,7 +1,5 @@
 // SUNDIAL PLOT — ui.js
-// All interface drawing on the canvas (HUD, toolbar, drawers, ledger,
-// tooltip) plus hit-testing for the input layer. Text is large and
-// high-contrast so every element stays legible at 50% thumbnail scale.
+// Interface drawing: HUD, toolbar, drawers, ledger, tooltip.
 
 import { PALETTE, VIEW_W, VIEW_H, HUD_H, PLOTS, PLOT_W, PLOT_H, BARREL, weatherOf } from './config.js';
 import { CROPS, CROP_ORDER, cropById, growthStage, isRipe, orthogonalNeighbours } from './crops.js';
@@ -38,6 +36,13 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+}
+
+// Rev 24: offset drop shadow lifts a parchment panel off the courtyard.
+function panelShadow(ctx, d, r) {
+  ctx.fillStyle = 'rgba(25,16,8,0.28)';
+  roundRect(ctx, d.x + 5, d.y + 5, d.w, d.h, r);
+  ctx.fill();
 }
 
 export function drawUI(ctx, state, t) {
@@ -229,18 +234,12 @@ function toolLabel(tool) {
   return '';
 }
 
-// --- Calendar drawer ---------------------------------------------------------
+// --- Calendar drawer ---
 
 export const CAL_DRAWER = { x: 845, y: HUD_H, w: 435, h: 604 };
 
-// Crops that first ripen on each day of the season (from the Day 1–5
-// planting choreography) — shown as maturity dots on calendar days that
-// have no weather note, so no card is a blank beige box. Days 10–12 are
-// sim-verified (Rev 5 choreography): Day 10 has 5 crops ripe (radish,
-// 3 peas, tomato), Day 11 has 1 (tomato), Day 12 has 6 (radish, 2
-// sunflowers, 2 tomatoes, pea). Day 9 ripens nothing (Rev 7: the gold
-// "5 ripen tomorrow" note was removed — it duplicated Day 10's ×5 and
-// crowded the red Heatwave warning on the same card).
+// Crops that first ripen each day — maturity dots on calendar days with
+// no weather note. Day 9 ripens nothing; Days 10–12 sim-verified (5/1/6).
 const RIPEN_DOTS = { 2: ['radish'], 3: ['marigold'], 4: ['pea', 'carrot'], 5: ['tomato'], 6: ['sunflower'], 7: ['tomato'], 8: ['pea'], 10: ['radish', 'pea', 'tomato'], 11: ['tomato'], 12: ['radish', 'sunflower', 'tomato', 'pea'] };
 const RIPEN_COUNT = { 10: 5, 11: 1, 12: 6 };
 export const CAL_CLOSE = { x: 1228, y: 62, w: 38, h: 30 };
@@ -249,6 +248,7 @@ function drawCalendarDrawer(ctx, state) {
   const d = CAL_DRAWER;
   ctx.fillStyle = 'rgba(40,30,15,0.25)';
   ctx.fillRect(0, HUD_H, VIEW_W, VIEW_H - HUD_H - 64);
+  panelShadow(ctx, d, 10);
   ctx.fillStyle = PALETTE.parchment;
   ctx.strokeStyle = '#b9a888';
   ctx.lineWidth = 2;
@@ -284,15 +284,8 @@ function drawCalendarDrawer(ctx, state) {
     ctx.fillStyle = PALETTE.inkSoft;
     ctx.fillText(`${w.icon} ${w.label}`, cx + 10, cy + 42);
     if (w.weather === 'heatwave') { ctx.fillStyle = '#c0392b'; ctx.font = 'bold 12px Georgia, serif'; ctx.fillText('Dry fast! Shade helps.', cx + 10, cy + 62); }
-    // Rain / festival days with ripens: the weather note rides
-    // right-aligned on the title row, so the "Ripens:" line can live on
-    // the bottom row exactly like the sunny/cloudy days (Rev 8 — Rev 7 put
-    // Day 10/12 icons in the title row, which read as a layout bug next
-    // to Days 2–8 and Day 11). Rev 9: the full "Free watering +50." /
-    // "Harvest Festival!" notes crowded the "Day N" label to a ~0–5 px gap
-    // on the 190 px cards — shortened to "+50 water" / "Festival!" (the
-    // weather line below already says Rain / Harvest Festival), leaving a
-    // clean 50+ px gap.
+    // Rain / festival days with ripens: weather note right-aligned on the
+    // title row; short "+50 water" / "Festival!" keeps a 50+ px gap (Rev 8/9).
     if (w.weather === 'rain') {
       if (RIPEN_DOTS[day] && !current) {
         ctx.fillStyle = '#2f7fb0'; ctx.font = 'bold 12px Georgia, serif';
@@ -344,7 +337,7 @@ function drawCalendarDrawer(ctx, state) {
   }
 }
 
-// --- Inventory drawer --------------------------------------------------------
+// --- Inventory drawer ---
 
 export const INV_DRAWER = { x: 640, y: 360, w: 640, h: 296 };
 export const INV_CLOSE = { x: 1228, y: 370, w: 38, h: 30 };
@@ -354,6 +347,7 @@ function drawInventoryDrawer(ctx, state) {
   const d = INV_DRAWER;
   ctx.fillStyle = 'rgba(40,30,15,0.25)';
   ctx.fillRect(0, HUD_H, VIEW_W, VIEW_H - HUD_H - 64);
+  panelShadow(ctx, d, 10);
   ctx.fillStyle = PALETTE.parchment;
   ctx.strokeStyle = '#b9a888';
   ctx.lineWidth = 2;
@@ -515,7 +509,7 @@ export function drawCropIcon(ctx, cropId, x, y, r) {
   ctx.restore();
 }
 
-// --- Day-End Almanac ledger ---------------------------------------------------
+// --- Day-End Almanac ledger ---
 
 // Rev 17: modal +20 px, clears the barrel crescent.
 export const LEDGER = { x: 560, y: 98, w: 620, h: 470 };
@@ -629,6 +623,7 @@ function drawLedger(ctx, state) {
   const d = LEDGER;
   ctx.fillStyle = 'rgba(30,20,10,0.45)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  panelShadow(ctx, d, 12);
   ctx.fillStyle = PALETTE.parchment;
   ctx.strokeStyle = '#8a6d2f';
   ctx.lineWidth = 2.5;
@@ -687,7 +682,7 @@ function drawLedger(ctx, state) {
   ctx.textAlign = 'left';
 }
 
-// --- Harvest Festival finale ---------------------------------------------------
+// --- Harvest Festival finale ---
 
 export const FESTIVAL = { x: 400, y: 140, w: 480, h: 400 };
 export const AGAIN_BTN = { x: 560, y: 470, w: 160, h: 44 };
@@ -739,16 +734,14 @@ function drawFestival(ctx, state) {
   ctx.textAlign = 'left';
 }
 
-// --- Hover tooltip -------------------------------------------------------------
+// --- Hover tooltip ---
 
 function drawTooltip(ctx, state) {
   const plot = state.plots[state.hover];
   if (!plot) return;
   const bed = { x: 0, y: 0 };
-  const bx = [44, 676, 44, 676][plot.bed];
-  const by = [64, 64, 324, 324][plot.bed];
-  const px = bx + 12 + (plot.id % 2) * (PLOT_W + 8);
-  const py = by + 12 + Math.floor((plot.id % 4) / 2) * (PLOT_H + 8);
+  const px = PLOTS[plot.id].x;
+  const py = PLOTS[plot.id].y;
   const lines = [];
   if (!plot.crop) {
     lines.push(['Empty plot', '#3a2c1c']);
@@ -789,6 +782,7 @@ function drawTooltip(ctx, state) {
   }
   let ty = py - h - 10;
   if (ty < HUD_H + 4) ty = py + PLOT_H + 8;
+  panelShadow(ctx, { x: tx, y: ty, w, h }, 8);
   ctx.fillStyle = 'rgba(246,234,208,0.97)';
   ctx.strokeStyle = '#8a6d2f';
   ctx.lineWidth = 1.5;
@@ -803,7 +797,7 @@ function drawTooltip(ctx, state) {
   }
 }
 
-// --- Toast ---------------------------------------------------------------------
+// --- Toast ---
 
 function drawToast(ctx, state) {
   if (!state.toast) return;
@@ -821,7 +815,7 @@ function drawToast(ctx, state) {
   ctx.globalAlpha = 1;
 }
 
-// --- Hit testing ---------------------------------------------------------------
+// --- Hit testing ---
 
 export function hitTest(state, x, y) {
   // Modals first.

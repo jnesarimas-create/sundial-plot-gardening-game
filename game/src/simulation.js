@@ -23,7 +23,7 @@ export function selectTool(state, tool) {
   state.selected = tool;
 }
 
-// --- Actions ---------------------------------------------------------------
+// --- Actions ---
 
 export function plant(state, plotId) {
   const plot = plotOf(state, plotId);
@@ -133,7 +133,7 @@ export function sellAll(state) {
   return true;
 }
 
-// --- Overnight ------------------------------------------------------------
+// --- Overnight ---
 
 // Runs the night after `state.day` ends and returns the Almanac ledger.
 // Weather of the day just played drives moisture; peas feed neighbours,

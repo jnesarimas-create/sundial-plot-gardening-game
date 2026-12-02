@@ -67,10 +67,10 @@ export function weatherOf(day) {
 export const BED_W = 560;
 export const BED_H = 236;
 export const BED_POSITIONS = [
-  { id: 0, name: 'Bed 1 · North-West', x: 44, y: 64 },
-  { id: 1, name: 'Bed 2 · North-East', x: 676, y: 64 },
-  { id: 2, name: 'Bed 3 · South-West', x: 44, y: 324 },
-  { id: 3, name: 'Bed 4 · South-East', x: 676, y: 324 },
+  { id: 0, name: 'Bed 1 · North-West', x: 44, y: 60 },
+  { id: 1, name: 'Bed 2 · North-East', x: 676, y: 60 },
+  { id: 2, name: 'Bed 3 · South-West', x: 44, y: 328 },
+  { id: 3, name: 'Bed 4 · South-East', x: 676, y: 328 },
 ];
 
 const PLOT_PAD = 12;
@@ -109,7 +109,7 @@ export function plotById(id) { return PLOTS[id]; }
 
 // Rain barrel (water refill) and brass sundial, on the bottom path strip.
 export const BARREL = { x: 1146, y: 572, w: 84, h: 64, cx: 1188, cy: 604 };
-export const SUNDIAL = { x: 84, y: 584, r: 32, cx: 118, cy: 600 };
+export const SUNDIAL = { x: 84, y: 592, r: 32, cx: 118, cy: 608 };
 
 export const GARDENER_START = { x: 640, y: 612 };
 export const WALK_SPEED = 460; // px per second

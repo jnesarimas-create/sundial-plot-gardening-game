@@ -69,10 +69,7 @@ function getTextures() {
       g.beginPath(); g.ellipse(rng() * 256, y0 + ROW_H - 2, 4 + rng() * 3, 2, 0, 0, Math.PI * 2); g.fill();
     }
   }
-  // Rev 20: emerald garden lawn (replaces the full-bleed beige flagstones
-  // as the yard floor) — rich green base with tonal patches, grass-blade
-  // strokes, and tiny white/yellow clover blossoms. Flagstones survive
-  // only as stepping paths between the beds and along the bottom strip.
+  // Rev 20: emerald lawn yard; flagstones survive only as stepping paths.
   const lawn = document.createElement('canvas');
   lawn.width = 256; lawn.height = 256;
   const l = lawn.getContext('2d');
@@ -160,17 +157,18 @@ export function drawWorld(ctx, state, t) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  // Rev 20: emerald lawn yard (was full-bleed beige flagstones) with warm
-  // limestone stepping-flagstone paths: the centre path between the beds,
-  // the cross path between north and south beds, and the bottom strip
-  // where the barrel, sundial and gardener stand.
+  // Emerald lawn yard; paths are limestone pavers.
   const tex = getTextures();
   ctx.fillStyle = ctx.createPattern(tex.lawn, 'repeat');
   ctx.fillRect(0, GARDEN_TOP, VIEW_W, GARDEN_BOTTOM - GARDEN_TOP);
-  ctx.fillStyle = ctx.createPattern(tex.gravel, 'repeat');
-  ctx.fillRect(604, GARDEN_TOP, 72, GARDEN_BOTTOM - GARDEN_TOP);
-  ctx.fillRect(44, 300, 1192, 24);
-  ctx.fillRect(0, 560, VIEW_W, 96);
+  drawCrossStones(ctx);
+  // Rev 23: the centre path is stepping stones in the lawn now — the
+  // rigid 72 px vertical gravel rect (x 604–676) is gone.
+  drawCentreStones(ctx);
+  // Rev 21: the bottom strip is emerald lawn now (the gravel rect is
+  // gone), with limestone pads under the sundial + barrel and a
+  // stepping-stone row between them.
+  drawBottomStrip(ctx, tex);
   for (const s of SPECKLES) {
     ctx.fillStyle = `rgba(25,60,20,${s.a})`;
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
@@ -193,10 +191,7 @@ export function drawWorld(ctx, state, t) {
     ctx.beginPath(); ctx.ellipse(x, GARDEN_TOP + 3, 9, 3, 0, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Lush hedge row along the upper stone wall (Rev 20): overlapping leafy
-  // shrub blobs with tiny blooms, so the upper third reads green, not tan
-  // stone. Drawn after the wall, before the beds — the north beds cover
-  // the shrubs' lower halves and the tops peek above them.
+  // Hedge row along the upper wall (Rev 20).
   drawHedges(ctx);
 
   // Cedar beds + soil plots.
@@ -255,7 +250,7 @@ export function drawWorld(ctx, state, t) {
     // Rev 18: cool-moonlight sheen on the barrel's upper-left iron hoop.
     ctx.strokeStyle = 'rgba(205,228,255,0.85)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(BARREL.x + 6, BARREL.y + 18); ctx.lineTo(BARREL.x + BARREL.w * 0.45, BARREL.y + 18); ctx.stroke();
-    // Timber post: a sturdy dark post filling the path gap (y 300–324),
+    // Timber post: a sturdy dark post filling the path gap (y 296–328),
     // the lantern mounted on top at the bed's bottom edge.
     ctx.fillStyle = '#3a2c1c';
     ctx.fillRect(LX - 5, 300, 10, 24);
@@ -274,12 +269,92 @@ export function drawWorld(ctx, state, t) {
     ctx.beginPath(); ctx.moveTo(LX - 11, LY - 13); ctx.lineTo(LX, LY - 19); ctx.lineTo(LX + 11, LY - 13); ctx.closePath(); ctx.fill();
     ctx.fillRect(LX - 5, LY + 13, 10, 4);
   }
+  if (!dusk) for (const [cx, cy] of [[0, 0], [VIEW_W, 0], [0, VIEW_H], [VIEW_W, VIEW_H]]) { const g = ctx.createRadialGradient(cx, cy, 30, cx, cy, 220); g.addColorStop(0, 'rgba(20,30,10,0.08)'); g.addColorStop(1, 'rgba(20,30,10,0)'); ctx.fillStyle = g; ctx.fillRect(cx - 220, cy - 220, 440, 440); }
 }
 
-// Lush hedge row along the upper stone wall (Rev 20): overlapping leafy
-// shrub blobs with tiny blooms, so the upper third reads green, not tan
-// stone. Drawn after the wall, before the beds — the north beds cover
-// the shrubs' lower halves and the tops peek above them.
+// Rev 24: cross path is a row of slim stepping stones in the lawn now —
+// the last clipped-gravel rect is gone; the 11 px band stays open.
+function drawCrossStones(ctx) {
+  for (let i = 0; i < 14; i++) steppingStone(ctx, 52 + i * 86, 313, 56, 12, 200 + i);
+}
+
+// Rev 23: centre stepping-stone path — a 56 px-pitch column of the
+// same seamless pavers down x 608–672, skipping the cross path and
+// the potting bench (y 53–155, which fills the column up top).
+function drawCentreStones(ctx) {
+  [168, 224, 340, 396, 452, 508, 600].forEach((y, i) => steppingStone(ctx, 608, y, 64, 36, 100 + i));
+}
+
+// Rev 21: bottom strip — limestone landing pads under the sundial and
+// the rain barrel (full strip height, so both labels sit on flagstone as
+// before) and a stepping-stone row across the lawn between them.
+function drawBottomStrip(ctx, tex) {
+  flagstoneSlab(ctx, tex, 76, 560, 84, 96);
+  flagstoneSlab(ctx, tex, 1136, 560, 104, 96);
+  // Stepping stones: single-fill limestone pavers with grass gaps, one
+  // row across the strip; skips the centre path (604–676) and both pads.
+  // Rev 24: uniform 46 px gaps, anchored on the centre stone at 608.
+  [168, 278, 388, 498, 718, 828, 938, 1048].forEach((sx, i) => steppingStone(ctx, sx, 600, 64, 36, i));
+  drawBorderShrubs(ctx);
+}
+
+// One limestone slab: gravel texture clipped to a rounded rect, with
+// a darker mortar edge.
+function flagstoneSlab(ctx, tex, x, y, w, h) {
+  ctx.save();
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.clip();
+  ctx.fillStyle = ctx.createPattern(tex.gravel, 'repeat');
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(107,86,62,0.8)';
+  ctx.lineWidth = 2;
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, 7);
+  ctx.stroke();
+}
+
+// Rev 22: one limestone paver — single warm fill + seeded pebble grain
+// + inner bevel. flagstoneSlab's clipped gravel pattern sliced single
+// pavers with a vertical mortar seam, reading as two joined slabs.
+function steppingStone(ctx, x, y, w, h, seed) {
+  const srng = mulberry32(seed * 977 + 5);
+  const tones = ['#c9b992', '#c2b28e', '#b8a888'];
+  ctx.fillStyle = tones[Math.floor(srng() * tones.length)];
+  roundRect(ctx, x, y, w, h, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(120,100,70,0.35)';
+  for (let k = 0; k < 8; k++) {
+    ctx.beginPath();
+    ctx.arc(x + 6 + srng() * (w - 12), y + 5 + srng() * (h - 10), 1.2 + srng(), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,250,235,0.6)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x + 7, y + 2.5); ctx.lineTo(x + w - 7, y + 2.5); ctx.stroke();
+  ctx.strokeStyle = 'rgba(107,86,62,0.7)'; ctx.lineWidth = 2;
+  roundRect(ctx, x + 1, y + 1, w - 2, h - 2, 7); ctx.stroke();
+}
+
+// Rev 21: flowering border shrubs in the bottom lawn corners — leafy
+// blobs with tiny blooms, echoing the hedge row above the beds.
+// Rev 22: right pair tucked into the open lawn gap between stones #7
+// and #8 (was overlapping stone #8's left edge).
+function drawBorderShrubs(ctx) {
+  const bloomTones = ['#f6f6ee', '#f2d54b', '#e8a0c0', '#f2a541'];
+  for (const [cx, cy, r, seed] of [[42, 620, 14, 21], [60, 644, 10, 22], [1025, 642, 14, 23], [1046, 578, 11, 24]]) {
+    const srng = mulberry32(seed * 131);
+    ctx.fillStyle = '#3a5c2b';
+    ctx.beginPath(); ctx.ellipse(cx, cy + 2, r, r * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4e7a3a';
+    ctx.beginPath(); ctx.ellipse(cx, cy, r * 0.85, r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5a8a42';
+    ctx.beginPath(); ctx.ellipse(cx - r * 0.2, cy - r * 0.25, r * 0.5, r * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    for (let b = 0; b < 3; b++) {
+      ctx.fillStyle = bloomTones[Math.floor(srng() * bloomTones.length)];
+      ctx.beginPath(); ctx.arc(cx + (srng() - 0.5) * r * 1.4, cy + (srng() - 0.5) * r, 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+// Hedge row along the upper wall (Rev 20): leafy blobs + tiny blooms.
 function drawHedges(ctx) {
   const hrng = mulberry32(2020);
   const bloomTones = ['#f6f6ee', '#f2d54b', '#e8a0c0', '#f2a541'];
@@ -428,21 +503,21 @@ function drawBed(ctx, state, bed) {
   ctx.fillStyle = shLeft;
   ctx.fillRect(x + 6, y + 6, 16, BED_H - 12);
 
-  // Rev 20: true 2.5D raised-bed front face — a shaded 14 px cedar plank
+  // Rev 21: true 2.5D raised-bed front face — a shaded 10 px cedar plank
   // face along the bottom exterior, with a plank line, corner posts, and a
   // crisp ground cast shadow, so the bed reads as solid elevated timber.
   const fy = y + BED_H + 4;
   ctx.fillStyle = '#7a4a26';
-  roundRect(ctx, x - 4, fy, BED_W + 8, 14, 4);
+  roundRect(ctx, x - 4, fy, BED_W + 8, 10, 4);
   ctx.fill();
   ctx.strokeStyle = '#6B4127';
   ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(x, fy + 7); ctx.lineTo(x + BED_W, fy + 7); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, fy + 5); ctx.lineTo(x + BED_W, fy + 5); ctx.stroke();
   ctx.fillStyle = '#5a3a1a';
-  ctx.fillRect(x - 4, fy, 6, 14);
-  ctx.fillRect(x + BED_W - 2, fy, 6, 14);
+  ctx.fillRect(x - 4, fy, 6, 10);
+  ctx.fillRect(x + BED_W - 2, fy, 6, 10);
   ctx.fillStyle = 'rgba(40,25,10,0.28)';
-  ctx.fillRect(x - 2, fy + 14, BED_W + 4, 3);
+  ctx.fillRect(x - 2, fy + 10, BED_W + 4, 3);
 }
 
 // Gently undulating tilled-soil ridge (Rev 12): a wavy line instead of a
